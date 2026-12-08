@@ -8,7 +8,7 @@ These are reproducible human-operated steps, not evidence of a completed deploym
 2. Confirm subscription offer, spending restrictions, Free Tier eligibility, region availability, existing shared allowance consumption and whether a credit card is required. Check DEV + PROD together. Confirm the single Cosmos Free Tier account is available.
 3. Under a strict free-only policy, stop here and continue locally. Do not provision based on trial credit or a budget alert. Obtain explicit account-owner approval for an acceptable alternative or exposure before proceeding.
 4. Confirm Azure DevOps free hosted parallelism has actually been granted, or separately approve an existing self-hosted agent. Do not buy capacity.
-5. Choose an approved public image registry with sufficient free storage, bandwidth and retention. The reference pipeline supports a public registry with `docker login` (for example an eligible public GHCR repository). It does not provision ACR. Registry eligibility and source/image publicity require the owner's decision. Never bake secrets into an image. If public images are unacceptable, stop and review private-registry costs/authentication rather than changing services silently.
+5. Choose an approved public image registry with sufficient free storage, bandwidth and retention. The reference pipeline supports a public registry with `docker login` (for example an eligible public GHCR repository). It does not provision ACR. Registry eligibility and public image publication require the owner's decision. Never bake secrets into an image. If public images are unacceptable, stop and review private-registry costs/authentication rather than changing services silently.
 
 ## 2. Configure Entra External ID
 
@@ -48,11 +48,13 @@ These are reproducible human-operated steps, not evidence of a completed deploym
 9. Confirm Cosmos Free Tier is enabled, database throughput totals 800 RU/s, no extra regions/autoscale were added, API managed identities have only their own database role, and local database keys are disabled. Wait for RBAC propagation. Test that DEV identity cannot read PROD data.
 10. Keep API `ASPNETCORE_ENVIRONMENT=Production`, `Auth__Development=false`, `Storage__Local=false`; set the exact issuer/audience/admin key, database/endpoint, frontend origin and managed identity client ID. Verify the app fails closed if a dev flag is enabled.
 
-## 5. Configure Azure Repos and Azure Pipelines
+## 5. Connect GitHub to Azure Pipelines and protect main
 
-1. Create pipelines for `pipelines/validate.yml`, `release.yml`, `deploy-dev.yml`, and `deploy-prod.yml` from the protected main branch. Set the default branch for manual runs to `refs/heads/main`.
-2. On main, require a PR, reviewers, resolved comments and successful required automatic Build Validation using `validate.yml`. Azure Repos uses branch policies, not YAML `pr` triggers. Draft PRs must stay drafts until ready for required validation. Confirm policy behavior in the organization UI.
-3. Remove regular contributors' direct push and bypass-policy permissions, including build service bypass permissions. Limit validation pipelines to read-only repository access; restrict job authorization scope and protect YAML changes. Do not allow PR builds access to deployment variable groups, service connections or environments. PR validation performs only local builds/tests and no PR deployment.
+1. Install the Azure Pipelines GitHub App with access limited to `martynach/dev-knowledge`. In Azure DevOps, select GitHub as the source and use **Existing Azure Pipelines YAML file**. Save without queuing a run. Create separate pipelines for `pipelines/validate.yml`, `release.yml`, `deploy-dev.yml`, and `deploy-prod.yml` from the protected main branch. Set the default branch for manual runs to `refs/heads/main`.
+2. In GitHub, protect `main` with a ruleset or branch protection rule requiring a PR, reviewer approval and resolved conversations. After a cost-approved validation run reports its check to GitHub, select that exact check from the Azure Pipelines app as required before merge. Until the check is active, keep merges on hold. `validate.yml` selects ready PRs targeting `main` and cancels superseded runs. Keep YAML trigger overrides off.
+3. Restrict direct pushes and rule bypass on GitHub. Require trusted review of pipeline and script changes. Use project-scoped, least-privilege job permissions and a disposable Microsoft-hosted agent for PR validation. Keep pipeline variables secret-free and deny validation access to deployment groups, Azure connections, secure files and environments. Restrict resource permissions to named pipelines and deployment queue permissions to trusted operators.
+
+   In Azure DevOps organization/project settings, keep fork builds disabled if already blocked. If fork contributions are enabled, select **Securely build pull requests from forked repositories** and enable fork builds only for validation. A maintainer reviews each revision before authorizing the named validation pipeline by PR comment. Keep fork secrets and regular-build permissions disabled. A missing required check keeps the PR blocked. [GitHub integration and fork settings](https://learn.microsoft.com/en-us/azure/devops/pipelines/repos/github)
 4. Create `devknowledge-dev` and `devknowledge-prod` environments. Add **exclusive lock checks to both** and use sequential locking. Add **required manual approval before production**, with separation from the deploy requester and no self-approval. Add protected-main branch checks to PROD and restrict the PROD service connection to the PROD pipeline only. Checks and approvals are Azure DevOps environment settings; YAML cannot enforce them alone. Do not enable deployment before these checks exist.
 5. Create separate federated Azure Resource Manager service connections named `devknowledge-dev` and `devknowledge-prod`, scoped to the intended resources. The deployer needs Container Apps update and SWA deploy permissions, not Owner or Terraform provisioning permissions. Restrict service connections to explicitly authorized pipelines.
 6. Create protected variable group `devknowledge-deployment`: `CloudDeploymentEnabled=false`, `CostSafetyApproved=false`, `RegistryUser`, secret `RegistryToken`, `ImageRepository` (including registry host), `ResourceGroup`, `DevContainerApp`, `DevApiOrigin`, `DevWebOrigin`, `DevOidcIssuer`, `DevOidcClientId`, `DevOidcScope`, secret `DevSwaToken`. Authorize only release and manual DEV pipelines.
@@ -84,4 +86,22 @@ These are reproducible human-operated steps, not evidence of a completed deploym
 
 ## Known deployment verification gaps
 
-Azure credentials, real External ID discovery/PKCE flows, Cosmos queries/indexes/RBAC, registry pushes, container execution, Azure Repos policy enforcement, pipeline tasks/locks/approvals, deployment CLI behavior and live billing eligibility remain unverified. Terraform format/schema validation is local evidence only.
+Azure credentials, real External ID discovery/PKCE flows, Cosmos queries/indexes/RBAC, registry pushes, container execution, GitHub required checks and Azure Pipelines fork restrictions, pipeline tasks/locks/approvals, deployment CLI behavior and live billing eligibility remain unverified. Terraform format/schema validation is local evidence only.
+
+
+## After all above next prompt:
+The DevKnowledge application has been implemented locally.
+
+I have now configured the required Azure and Azure DevOps accounts and permissions.
+
+Review the deployment documentation, Terraform configuration, and Azure Pipelines.
+
+Help me complete the deployment setup step by step, using the existing repository configuration.
+
+Do not assume that any Azure resource already exists. Verify prerequisites before proceeding.
+
+Do not execute terraform apply, create potentially billable resources, or deploy to production without my explicit approval.
+
+First, help me deploy and verify DEV. Once DEV is working correctly, help me configure and validate the manually approved PROD deployment.
+
+Ensure that the configured CI/CD behavior matches PRODUCT_SPEC.md.

@@ -36,12 +36,13 @@ Build a simple, polished, publicly readable technical knowledge base. Only appro
 - `GET /api/me` authenticated identity and effective app permissions
 Use RFC 7807 Problem Details, validation and consistent response contracts. Avoid leaking personal application data in public endpoints.
 
-## 5. CI/CD — Azure DevOps / Azure Repos
-- Main branch protected: PR required, required build/test status, no direct pushes for regular contributors. Ready PRs (not drafts) trigger validation; build frontend/backend, lint/type-check, run fast tests, and required integration checks. Failure blocks merge. No automatic PR deployment and NO ephemeral PR environment.
+## 5. CI/CD — GitHub and Azure Pipelines
+- The public GitHub repository `martynach/dev-knowledge` is the source of truth. Azure DevOps runs the pipelines and reports validation status to GitHub.
+- GitHub `main` branch protection: PR required, required build/test status, no direct pushes for regular contributors. Ready PRs targeting `main` trigger validation subject to the fork policy; build frontend/backend, lint/type-check, run fast tests, and required integration checks. Failure blocks merge. Fork builds require maintainer review when enabled. PR validation must have no deployment secrets or privileged resource access. No automatic PR deployment and NO ephemeral PR environment.
 - Manual 'Deploy DEV' pipeline supports a selected feature branch/commit; build/test and deploy that revision to shared DEV, with commit/branch visible. This may temporarily replace `main` on DEV; provide easy 'Restore DEV from main' action.
 - Merge to `main` triggers automatic DEV deployment with smoke checks; serialize deployments and ensure stale runs cannot overwrite newer `main` revisions. A DEV deploy of a feature branch must not silently trigger production.
 - PROD is manual and requires approval, using an immutable previously validated artifact from `main` (container image digest and frontend artifact), preferably promoted without rebuilding. Approval must occur before production change. Never auto-deploy PROD on merge.
-- Azure Pipelines YAML under `pipelines/`, plus instructions for Azure Repos branch policies, service connections, environments/approvals, permissions and pipeline creation (some controls may require UI/CLI setup and cannot be fully expressed in YAML). If Azure DevOps free parallel jobs are not granted, clearly document that as a deployment blocker; no paid agents without consent.
+- Azure Pipelines YAML under `pipelines/`, plus instructions for GitHub rulesets or branch protection with a required Azure Pipelines status check, service connections, environments/approvals, permissions and pipeline creation (some controls may require UI/CLI setup and cannot be fully expressed in YAML). If Azure DevOps free parallel jobs are not granted, clearly document that as a deployment blocker; no paid agents without consent.
 - No production deployment or remote infrastructure changes from Codex without explicit approval. CI/CD must not apply Terraform automatically by default. Terraform plan may be part of review, apply is manual/approved.
 
 ## 6. Cost-safety — non-negotiable
