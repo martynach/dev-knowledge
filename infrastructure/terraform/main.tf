@@ -1,6 +1,7 @@
 locals {
   environments = var.enable_cloud ? var.environments : {}
 }
+
 resource "terraform_data" "cost_gate" {
   lifecycle {
     precondition {
@@ -9,17 +10,26 @@ resource "terraform_data" "cost_gate" {
     }
   }
 }
-resource "azurerm_resource_group" "app" {
-  count      = var.enable_cloud ? 1 : 0
-  name       = "${var.prefix}-rg"
+
+resource "azurerm_resource_group" "environment" {
+  for_each   = local.environments
+  name       = "${var.prefix}-${each.key}-rg"
   location   = var.location
   depends_on = [terraform_data.cost_gate]
 }
-resource "azurerm_cosmosdb_account" "app" {
+
+resource "azurerm_resource_group" "shared" {
+  count      = var.enable_cloud ? 1 : 0
+  name       = "${var.prefix}-shared-rg"
+  location   = var.location
+  depends_on = [terraform_data.cost_gate]
+}
+
+resource "azurerm_cosmosdb_account" "shared" {
   count                         = var.enable_cloud ? 1 : 0
   name                          = "${var.prefix}-cosmos"
-  location                      = azurerm_resource_group.app[0].location
-  resource_group_name           = azurerm_resource_group.app[0].name
+  location                      = azurerm_resource_group.shared[0].location
+  resource_group_name           = azurerm_resource_group.shared[0].name
   offer_type                    = "Standard"
   kind                          = "GlobalDocumentDB"
   free_tier_enabled             = true
@@ -32,18 +42,20 @@ resource "azurerm_cosmosdb_account" "app" {
   }
   capacity { total_throughput_limit = 1000 }
 }
+
 resource "azurerm_cosmosdb_sql_database" "environment" {
   for_each            = local.environments
   name                = "devknowledge-${each.key}"
-  resource_group_name = azurerm_resource_group.app[0].name
-  account_name        = azurerm_cosmosdb_account.app[0].name
+  resource_group_name = azurerm_resource_group.shared[0].name
+  account_name        = azurerm_cosmosdb_account.shared[0].name
   throughput          = 400
 }
+
 resource "azurerm_cosmosdb_sql_container" "content" {
   for_each              = local.environments
   name                  = "content"
-  resource_group_name   = azurerm_resource_group.app[0].name
-  account_name          = azurerm_cosmosdb_account.app[0].name
+  resource_group_name   = azurerm_resource_group.shared[0].name
+  account_name          = azurerm_cosmosdb_account.shared[0].name
   database_name         = azurerm_cosmosdb_sql_database.environment[each.key].name
   partition_key_paths   = ["/kind"]
   partition_key_version = 2
@@ -55,32 +67,36 @@ resource "azurerm_cosmosdb_sql_container" "content" {
     excluded_path { path = "/*" }
   }
 }
-resource "azurerm_container_app_environment" "app" {
+
+resource "azurerm_container_app_environment" "shared" {
   count               = var.enable_cloud ? 1 : 0
   name                = "${var.prefix}-environment"
   location            = var.location
-  resource_group_name = azurerm_resource_group.app[0].name
+  resource_group_name = azurerm_resource_group.shared[0].name
   logs_destination    = ""
 }
+
 resource "azurerm_user_assigned_identity" "api" {
   for_each            = local.environments
   name                = "${var.prefix}-${each.key}-api"
   location            = var.location
-  resource_group_name = azurerm_resource_group.app[0].name
+  resource_group_name = azurerm_resource_group.environment[each.key].name
 }
+
 resource "azurerm_cosmosdb_sql_role_assignment" "api" {
   for_each            = local.environments
-  resource_group_name = azurerm_resource_group.app[0].name
-  account_name        = azurerm_cosmosdb_account.app[0].name
-  role_definition_id  = "${azurerm_cosmosdb_account.app[0].id}/sqlRoleDefinitions/00000000-0000-0000-0000-000000000002"
+  resource_group_name = azurerm_resource_group.shared[0].name
+  account_name        = azurerm_cosmosdb_account.shared[0].name
+  role_definition_id  = "${azurerm_cosmosdb_account.shared[0].id}/sqlRoleDefinitions/00000000-0000-0000-0000-000000000002"
   principal_id        = azurerm_user_assigned_identity.api[each.key].principal_id
-  scope               = "${azurerm_cosmosdb_account.app[0].id}/dbs/${azurerm_cosmosdb_sql_database.environment[each.key].name}"
+  scope               = "${azurerm_cosmosdb_account.shared[0].id}/dbs/${azurerm_cosmosdb_sql_database.environment[each.key].name}"
 }
+
 resource "azurerm_container_app" "api" {
   for_each                     = local.environments
   name                         = "${var.prefix}-${each.key}-api"
-  container_app_environment_id = azurerm_container_app_environment.app[0].id
-  resource_group_name          = azurerm_resource_group.app[0].name
+  container_app_environment_id = azurerm_container_app_environment.shared[0].id
+  resource_group_name          = azurerm_resource_group.environment[each.key].name
   revision_mode                = "Single"
   identity {
     type         = "UserAssigned"
@@ -102,7 +118,7 @@ resource "azurerm_container_app" "api" {
           Auth__Issuer           = each.value.issuer
           Auth__Audience         = each.value.audience
           Auth__AdminSubject     = each.value.admin_subject
-          Cosmos__Endpoint       = azurerm_cosmosdb_account.app[0].endpoint
+          Cosmos__Endpoint       = azurerm_cosmosdb_account.shared[0].endpoint
           Cosmos__Database       = azurerm_cosmosdb_sql_database.environment[each.key].name
           Frontend__Origin       = each.value.frontend_origin
           AZURE_CLIENT_ID        = azurerm_user_assigned_identity.api[each.key].client_id
@@ -136,10 +152,11 @@ resource "azurerm_container_app" "api" {
   depends_on = [azurerm_cosmosdb_sql_role_assignment.api]
   lifecycle { ignore_changes = [template[0].container[0].image] }
 }
+
 resource "azurerm_static_web_app" "frontend" {
   for_each            = local.environments
   name                = "${var.prefix}-${each.key}-web"
-  resource_group_name = azurerm_resource_group.app[0].name
+  resource_group_name = azurerm_resource_group.environment[each.key].name
   location            = var.location
   sku_tier            = "Free"
   sku_size            = "Free"
